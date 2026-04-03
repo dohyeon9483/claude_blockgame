@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BLOCK BREAKER</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --red: #ff2244;
+    --white: #ffffff;
+    --bg: #000000;
+    --dim: #0a0a0a;
+    --glow-red: 0 0 8px #ff2244, 0 0 20px #ff224488;
+    --glow-white: 0 0 8px #ffffff, 0 0 20px #ffffff88;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Share Tech Mono', monospace;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.15) 2px,
+      rgba(0,0,0,0.15) 4px
+    );
+    pointer-events: none;
+    z-index: 100;
+  }
+
+  /* CRT vignette */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,0.85) 100%);
+    pointer-events: none;
+    z-index: 99;
+  }
+
+  .title {
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 900;
+    font-size: 13px;
+    letter-spacing: 8px;
+    color: var(--red);
+    text-shadow: var(--glow-red);
+    margin-bottom: 10px;
+    text-transform: uppercase;
+  }
+
+  .hud {
+    width: 480px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    margin-bottom: 4px;
+  }
+
+  .hud-label {
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: #555;
+    text-transform: uppercase;
+  }
+
+  .hud-value {
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 700;
+    font-size: 18px;
+    color: var(--white);
+    text-shadow: var(--glow-white);
+    letter-spacing: 2px;
+    min-width: 60px;
+    text-align: right;
+  }
+
+  .canvas-wrapper {
+    position: relative;
+    border: 1px solid #1a1a1a;
+    box-shadow:
+      0 0 0 1px #ff224422,
+      0 0 30px #ff224411,
+      inset 0 0 30px rgba(0,0,0,0.5);
+  }
+
+  canvas {
+    display: block;
+    background: #000;
+  }
+
+  /* Overlay screens */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.88);
+    z-index: 10;
+    gap: 12px;
+  }
+
+  .overlay.hidden { display: none; }
+
+  .overlay-title {
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 900;
+    font-size: 28px;
+    letter-spacing: 6px;
+    color: var(--red);
+    text-shadow: var(--glow-red);
+    text-transform: uppercase;
+  }
+
+  .overlay-title.white {
+    color: var(--white);
+    text-shadow: var(--glow-white);
+  }
+
+  .overlay-sub {
+    font-size: 11px;
+    letter-spacing: 4px;
+    color: #666;
+    text-transform: uppercase;
+  }
+
+  .overlay-hint {
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: #333;
+    text-transform: uppercase;
+    margin-top: 8px;
+    animation: blink 1.4s step-end infinite;
+  }
+
+  .overlay-score {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 14px;
+    letter-spacing: 3px;
+    color: #ff2244aa;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+
+  .bottom-bar {
+    width: 480px;
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    margin-top: 4px;
+  }
+
+  .bottom-hint {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: #2a2a2a;
+    text-transform: uppercase;
+  }
+
+  .bottom-hint span {
+    color: #444;
+  }
+</style>
+</head>
+<body>
+
+<div class="title">BLOCK BREAKER</div>
+
+<div class="hud">
+  <div>
+    <div class="hud-label">SCORE</div>
+    <div class="hud-value" id="scoreDisplay">0</div>
+  </div>
+  <div style="text-align:right;">
+    <div class="hud-label">BLOCKS</div>
+    <div class="hud-value" id="blocksDisplay">45</div>
+  </div>
+</div>
+
+<div class="canvas-wrapper">
+  <canvas id="gameCanvas" width="480" height="320"></canvas>
+
+  <!-- Start Screen -->
+  <div class="overlay" id="startScreen">
+    <div class="overlay-title">READY</div>
+    <div class="overlay-sub">블록을 모두 파괴하라</div>
+    <div class="overlay-hint">SPACE BAR TO START</div>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div class="overlay hidden" id="gameOverScreen">
+    <div class="overlay-title">GAME OVER</div>
+    <div class="overlay-score" id="finalScore">SCORE: 0</div>
+    <div class="overlay-hint">SPACE BAR TO RETRY</div>
+  </div>
+
+  <!-- Clear Screen -->
+  <div class="overlay hidden" id="clearScreen">
+    <div class="overlay-title white">CLEAR</div>
+    <div class="overlay-score" id="clearScore">SCORE: 0</div>
+    <div class="overlay-hint">SPACE BAR TO PLAY AGAIN</div>
+  </div>
+</div>
+
+<div class="bottom-bar">
+  <div class="bottom-hint">← → <span>MOVE PADDLE</span></div>
+  <div class="bottom-hint"><span>SPACE</span> START / RETRY</div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreDisplay = document.getElementById('scoreDisplay');
+const blocksDisplay = document.getElementById('blocksDisplay');
+const startScreen = document.getElementById('startScreen');
+const gameOverScreen = document.getElementById('gameOverScreen');
+const clearScreen = document.getElementById('clearScreen');
+
+// ─── Config ───────────────────────────────────────────────────────────
+const W = canvas.width;
+const H = canvas.height;
+
+const ROWS = 5, COLS = 9;
+const BLOCK_W = 44, BLOCK_H = 14;
+const BLOCK_PAD_X = 16, BLOCK_PAD_Y = 12;
+const BLOCK_OFFSET_X = (W - (COLS * BLOCK_W + (COLS - 1) * BLOCK_PAD_X)) / 2;
+const BLOCK_OFFSET_Y = 28;
+
+const PADDLE_W = 70, PADDLE_H = 8;
+const PADDLE_Y = H - 24;
+const PADDLE_SPEED = 6;
+
+const BALL_R = 5;
+const BALL_SPEED = 2.1;
+
+// ─── State ────────────────────────────────────────────────────────────
+let score = 0;
+let gameState = 'idle'; // idle | playing | over | clear
+let blocks = [];
+let ball = {};
+let paddle = {};
+let keys = {};
+let particles = [];
+
+function initGame() {
+  score = 0;
+  particles = [];
+
+  // Blocks
+  blocks = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      blocks.push({
+        x: BLOCK_OFFSET_X + c * (BLOCK_W + BLOCK_PAD_X),
+        y: BLOCK_OFFSET_Y + r * (BLOCK_H + BLOCK_PAD_Y),
+        w: BLOCK_W,
+        h: BLOCK_H,
+        alive: true,
+        flash: 0,
+        row: r  // 행 번호 저장 (0~4)
+      });
+    }
+  }
+
+  // Paddle
+  paddle = {
+    x: W / 2 - PADDLE_W / 2,
+    y: PADDLE_Y,
+    w: PADDLE_W,
+    h: PADDLE_H
+  };
+
+  // Ball — angled upward
+  const angle = (Math.random() * 60 + 60) * (Math.PI / 180); // 60–120°
+  ball = {
+    x: W / 2,
+    y: PADDLE_Y - BALL_R - 2,
+    vx: Math.cos(angle) * BALL_SPEED,
+    vy: -Math.abs(Math.sin(angle) * BALL_SPEED),
+    trail: []
+  };
+
+  updateHUD();
+}
+
+function updateHUD() {
+  scoreDisplay.textContent = score;
+  blocksDisplay.textContent = blocks.filter(b => b.alive).length;
+}
+
+// ─── Particles ────────────────────────────────────────────────────────
+function spawnParticles(x, y) {
+  for (let i = 0; i < 10; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 2.5 + 0.5;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 1,
+      size: Math.random() * 3 + 1
+    });
+  }
+}
+
+// ─── Update ───────────────────────────────────────────────────────────
+function update() {
+  if (gameState !== 'playing') return;
+
+  // Paddle movement
+  if (keys['ArrowLeft']) paddle.x = Math.max(0, paddle.x - PADDLE_SPEED);
+  if (keys['ArrowRight']) paddle.x = Math.min(W - paddle.w, paddle.x + PADDLE_SPEED);
+
+  // Ball trail
+  ball.trail.push({ x: ball.x, y: ball.y });
+  if (ball.trail.length > 8) ball.trail.shift();
+
+  // Ball move
+  ball.x += ball.vx;
+  ball.y += ball.vy;
+
+  // Wall bounces
+  if (ball.x - BALL_R < 0) { ball.x = BALL_R; ball.vx = Math.abs(ball.vx); }
+  if (ball.x + BALL_R > W) { ball.x = W - BALL_R; ball.vx = -Math.abs(ball.vx); }
+  if (ball.y - BALL_R < 0) { ball.y = BALL_R; ball.vy = Math.abs(ball.vy); }
+
+  // Bottom — game over
+  if (ball.y + BALL_R > H) {
+    gameState = 'over';
+    document.getElementById('finalScore').textContent = 'SCORE: ' + score;
+    gameOverScreen.classList.remove('hidden');
+    return;
+  }
+
+  // Paddle collision
+  if (
+    ball.vy > 0 &&
+    ball.y + BALL_R >= paddle.y &&
+    ball.y + BALL_R <= paddle.y + paddle.h + Math.abs(ball.vy) &&
+    ball.x >= paddle.x &&
+    ball.x <= paddle.x + paddle.w
+  ) {
+    ball.y = paddle.y - BALL_R;
+    // Angle based on hit position
+    const hitPos = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
+    const angle = hitPos * (Math.PI / 3); // up to ±60°
+    const speed = Math.sqrt(ball.vx ** 2 + ball.vy ** 2);
+    ball.vx = Math.sin(angle) * speed;
+    ball.vy = -Math.abs(Math.cos(angle) * speed);
+  }
+
+  // Block collisions
+  for (const b of blocks) {
+    if (!b.alive) continue;
+
+    const bx1 = b.x, bx2 = b.x + b.w;
+    const by1 = b.y, by2 = b.y + b.h;
+
+    if (
+      ball.x + BALL_R > bx1 && ball.x - BALL_R < bx2 &&
+      ball.y + BALL_R > by1 && ball.y - BALL_R < by2
+    ) {
+      b.alive = false;
+      score += 10;
+      spawnParticles(b.x + b.w / 2, b.y + b.h / 2);
+      updateHUD();
+
+      // Determine bounce axis
+      const overlapX = Math.min(ball.x + BALL_R - bx1, bx2 - (ball.x - BALL_R));
+      const overlapY = Math.min(ball.y + BALL_R - by1, by2 - (ball.y - BALL_R));
+      if (overlapX < overlapY) ball.vx *= -1;
+      else ball.vy *= -1;
+
+      break; // one block per frame
+    }
+  }
+
+  // Particles
+  for (const p of particles) {
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.08;
+    p.life -= 0.04;
+  }
+  particles = particles.filter(p => p.life > 0);
+
+  // Check clear
+  if (blocks.every(b => !b.alive)) {
+    gameState = 'clear';
+    document.getElementById('clearScore').textContent = 'SCORE: ' + score;
+    clearScreen.classList.remove('hidden');
+  }
+}
+
+// ─── Draw ─────────────────────────────────────────────────────────────
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Subtle grid background
+  ctx.strokeStyle = '#0d0d0d';
+  ctx.lineWidth = 0.5;
+  for (let x = 0; x < W; x += 24) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 24) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  if (gameState === 'idle') return;
+
+  // Particles
+  for (const p of particles) {
+    ctx.save();
+    ctx.globalAlpha = p.life * 0.9;
+    ctx.fillStyle = `hsl(${350 + Math.random() * 20}, 100%, ${50 + p.life * 20}%)`;
+    ctx.shadowColor = '#ff2244';
+    ctx.shadowBlur = 6;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Blocks
+  // 행마다 다른 네온 색상 정의: [테두리/글로우색, 내부 채우기색, 하이라이트색]
+  const ROW_COLORS = [
+    ['#ff2244', '#1a0005', 'rgba(255,34,68,0.18)'],   // 0행: 빨간색
+    ['#ff8800', '#1a0800', 'rgba(255,136,0,0.18)'],   // 1행: 주황색
+    ['#ffdd00', '#1a1400', 'rgba(255,221,0,0.18)'],   // 2행: 노란색
+    ['#22ff66', '#001a0d', 'rgba(34,255,102,0.18)'],  // 3행: 초록색
+    ['#2288ff', '#000d1a', 'rgba(34,136,255,0.18)'],  // 4행: 파란색
+  ];
+
+  for (const b of blocks) {
+    if (!b.alive) continue;
+
+    const [neon, fill, highlight] = ROW_COLORS[b.row];
+
+    ctx.save();
+    // 내부 채우기
+    ctx.fillStyle = fill;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+
+    // 테두리 + 네온 글로우
+    ctx.strokeStyle = neon;
+    ctx.lineWidth = 1;
+    ctx.shadowColor = neon;
+    ctx.shadowBlur = 6;
+    ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+
+    // 상단 하이라이트
+    ctx.fillStyle = highlight;
+    ctx.fillRect(b.x + 1, b.y + 1, b.w - 2, 3);
+
+    ctx.restore();
+  }
+
+  // Ball trail
+  for (let i = 0; i < ball.trail.length; i++) {
+    const t = ball.trail[i];
+    const alpha = (i / ball.trail.length) * 0.4;
+    const r = BALL_R * (i / ball.trail.length);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = '#ffffff';
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Ball
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = '#ffffff';
+  ctx.shadowBlur = 12;
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Paddle
+  ctx.save();
+  ctx.fillStyle = '#111';
+  ctx.shadowColor = '#ffffff';
+  ctx.shadowBlur = 10;
+  ctx.fillRect(paddle.x, paddle.y, paddle.w, paddle.h);
+
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(paddle.x + 0.5, paddle.y + 0.5, paddle.w - 1, paddle.h - 1);
+
+  // Paddle center highlight
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.fillRect(paddle.x + 2, paddle.y + 1, paddle.w - 4, 2);
+  ctx.restore();
+}
+
+// ─── Loop ─────────────────────────────────────────────────────────────
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ─── Input ────────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (gameState === 'idle') {
+      startScreen.classList.add('hidden');
+      gameState = 'playing';
+      initGame();
+    } else if (gameState === 'over') {
+      gameOverScreen.classList.add('hidden');
+      gameState = 'playing';
+      initGame();
+    } else if (gameState === 'clear') {
+      clearScreen.classList.add('hidden');
+      gameState = 'playing';
+      initGame();
+    }
+  }
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+// ─── Start ────────────────────────────────────────────────────────────
+initGame();
+loop();
+</script>
+</body>
+</html>
